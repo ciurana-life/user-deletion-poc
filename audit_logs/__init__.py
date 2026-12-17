@@ -2,7 +2,7 @@
 
 * ``models``:   the one table that stores audit logs, plus the guard that
                 stops other packages from subclassing it.
-* ``schema``:   the shared schema. Every field has a ``user_data`` label.
+* ``schema``:   the shared schema. Its labels are in ``user_data_spec.AUDIT_LOG_FIELD_SPEC``.
 * ``actions``:  ``AuditLogAction`` and the registry of actions. Other packages
                 define actions and register them (Invenio uses the
                 ``invenio_audit_logs.actions`` entry point).

@@ -3,7 +3,7 @@
 from poc.user_data.policy import register_external_delete, register_external_download
 
 from .actions import REGISTERED_ACTIONS
-from .labels import check_registered_actions
+from .labels import check_registered_actions, find_unused_field_labels
 from .policy import build_delete_statement, build_download_query
 
 LABELS_BY_ACTION = {}
@@ -17,6 +17,13 @@ def init_audit_logs(app):
     """
     # Prevention layer: raises TypeError if any field has no label.
     labels_by_action = check_registered_actions(REGISTERED_ACTIONS)
+
+    unused_paths = find_unused_field_labels(labels_by_action)
+    if unused_paths:
+        raise TypeError(
+            "Labelled in user_data_spec.AUDIT_LOG_FIELD_SPEC, but no audit log action has them:\n "
+            + "\n ".join(unused_paths)
+        )
     LABELS_BY_ACTION.clear()
     LABELS_BY_ACTION.update(labels_by_action)
 

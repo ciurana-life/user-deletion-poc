@@ -1,9 +1,10 @@
 """Indexes written straight to OpenSearch, with no table behind them.
 
-The Postgres labels can't see them, so each one says in its mapping ``_meta``
-what happens to a user's documents. For example:
+The Postgres labels can't see them, so each one has an entry in
+``user_data_spec.DIRECT_INDEX_SPEC`` that says what happens to a user's
+documents. For example:
 
-    "_meta": {
+    "login-events": {
         "user_data": "anonymize",
         "user_field": "user.id",
         "scrub_fields": ["user.email", "ip"]
@@ -13,7 +14,12 @@ what happens to a user's documents. For example:
 * ``user_field``: the field that holds the user id. Needed by "delete" and "anonymize".
 * ``scrub_fields``: the fields removed from the user's documents. Needed by
   "anonymize". Every other field is kept.
+
+When the index is created, the entry is also stored in its mapping as
+``_meta``, so a scan of the live cluster can read it.
 """
+
+from user_data_spec import DIRECT_INDEX_SPEC
 
 from .client import prefix_index, search_client
 
@@ -48,20 +54,20 @@ def register_direct_index(name, mapping):
     DIRECT_INDEXES[name] = mapping
 
 
-def read_user_data_meta(mapping):
-    """Return the user data part of a mapping's ``_meta``.
+def read_user_data_meta(name):
+    """Return the spec entry of one direct index.
 
-    For example:
+    For example, for "login-events":
         {"user_data": "anonymize", "user_field": "user.id", "scrub_fields": ["user.email", "ip"]}
-    A mapping without ``_meta`` returns {}.
+    An index without an entry returns {}.
     """
-    if "_meta" not in mapping:
+    if name not in DIRECT_INDEX_SPEC:
         return {}
-    return mapping["_meta"]
+    return DIRECT_INDEX_SPEC[name]
 
 
 def check_index_meta(name, meta):
-    """Return the errors in the ``_meta`` of one direct index."""
+    """Return the errors in the spec entry of one direct index."""
     policy = meta.get("user_data")
 
     if policy not in INDEX_POLICIES:
@@ -82,9 +88,14 @@ def check_index_meta(name, meta):
 def check_direct_indexes():
     """Return the errors in every registered direct index. Runs at startup."""
     errors = []
-    for name, mapping in DIRECT_INDEXES.items():
-        meta = read_user_data_meta(mapping)
+    for name in DIRECT_INDEXES:
+        meta = read_user_data_meta(name)
         errors.extend(check_index_meta(name, meta))
+
+    for name in DIRECT_INDEX_SPEC:
+        if name not in DIRECT_INDEXES:
+            errors.append(f"{name}: listed in user_data_spec.DIRECT_INDEX_SPEC, but no such index is registered")
+
     return errors
 
 
@@ -93,21 +104,32 @@ def create_direct_index(name):
 
     An index that already exists is left as it is.
     """
-    mapping = DIRECT_INDEXES[name]
     client = search_client()
     index_name = prefix_index(name)
 
     if client.indices.exists(index=index_name):
         return
-    client.indices.create(index=index_name, body={"mappings": mapping})
+    client.indices.create(index=index_name, body={"mappings": build_mapping_with_meta(name)})
+
+
+def build_mapping_with_meta(name):
+    """Return the index mapping, with its spec entry added as ``_meta``.
+
+    For example, for "login-events":
+        {"_meta": {"user_data": "anonymize", "user_field": "user.id", ...},
+         "properties": {"@timestamp": {"type": "date"}, ...}}
+    """
+    mapping = dict(DIRECT_INDEXES[name])
+    mapping["_meta"] = read_user_data_meta(name)
+    return mapping
 
 
 def clean_direct_index(name, user_id):
-    """Delete or anonymize one user's documents in a direct index, as its ``_meta`` says.
+    """Delete or anonymize one user's documents in a direct index, as its spec entry says.
 
     Running it twice does no harm: the second run finds nothing left to change.
     """
-    meta = read_user_data_meta(DIRECT_INDEXES[name])
+    meta = read_user_data_meta(name)
     policy = meta["user_data"]
 
     if policy == "none":

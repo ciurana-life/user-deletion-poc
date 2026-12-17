@@ -3,7 +3,8 @@
 * ``common``:     labels, policies and helpers used by both layers.
 * ``prevention``: refuses to start the app if user data is unclassified.
 * ``policy``:     builds the SQL that deletes or downloads a user's data.
-* ``events``:     the startup hook that runs both.
+* ``spec``:       copies ``user_data_spec.TABLE_SPEC`` onto the tables and columns.
+* ``events``:     the startup hook that runs all of them.
 * ``blockers``:   rules that stop a deletion for now, registered by other packages.
 * ``models``:     the ``accounts_user_deletion`` table, one row per deletion.
 * ``deletion``:   runs a deletion in steps that can be retried after a crash.

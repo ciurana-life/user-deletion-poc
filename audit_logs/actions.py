@@ -29,7 +29,7 @@ class AuditLogAction:
 
     Subclasses set ``id``, ``resource_type``, ``context`` (callables that add
     data, for example the user and the IP address) and ``metadata_schema``
-    (a dict of marshmallow fields, each with a ``user_data`` label).
+    (a dict of marshmallow fields, each labelled in ``user_data_spec.AUDIT_LOG_FIELD_SPEC``).
     """
 
     id = None

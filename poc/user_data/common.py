@@ -1,30 +1,30 @@
 """Parts shared by the prevention layer and the policy layer.
 
 Every table that leads to the user (directly or through other tables via
-foreign keys) must say what to do with its data:
+foreign keys) must say what to do with its data. Nothing is written on the
+models: everything is in ``user_data_spec.TABLE_SPEC``, and ``spec`` copies it
+onto the SQLAlchemy tables and columns at startup:
 
-* Table policy, set on the model with ``__user_data__ = ...``:
+* Table policy, copied to ``table.info["user_data"]``:
     - ``"delete"``:    the user's rows are removed.
     - ``"anonymize"``: the rows are kept, personal columns are scrubbed.
     - ``"none"``:      no personal data and no link to a user.
 
-  A table without a model class (``db.Table(...)``) sets it with
-  ``info={"user_data": ...}`` instead.
-
-* Column label, set with ``db.Column(..., info={"user_data": ...})``:
+* Column label, copied to ``column.info["user_data"]``:
     - ``"ref"``:    points at the user (or at another user-linked table).
     - ``"scrub"``:  personal data, emptied on delete/anonymize.
     - ``"keep"``:   not personal, left untouched.
 
 * A JSON column is labelled as a whole, never key by key. ``"scrub"`` sets it
-  to NULL. To keep part of it, add ``"scrub_function": f``: the deletion calls
-  ``f(value)`` and saves what it returns.
+  to NULL. To keep part of it, the spec gives a scrub function, copied to
+  ``column.info["scrub_function"]``: the deletion calls ``f(value)`` and saves
+  what it returns.
 
 Foreign keys to user-linked tables are labeled ``"ref"`` automatically, and the
 columns in ``DEFAULTS`` are ``"keep"``. **Everything else must be labeled**.
 
-The column ``info`` dict is plain SQLAlchemy metadata: it lives only in Python,
-never reaches the database and needs no migration.
+The ``info`` dicts are plain SQLAlchemy metadata: they live only in Python,
+never reach the database and need no migration.
 """
 
 DEFAULTS = {"id": "keep", "created": "keep", "updated": "keep"}
@@ -34,43 +34,18 @@ USER_TABLE = "accounts_user"
 """Table name of the user object."""
 
 LABELS = ("ref", "scrub", "keep")
-"""Allowed column labels: ``db.Column(..., info={"user_data": <label>})``."""
+"""Allowed column labels, in ``TABLE_SPEC[<table>]["columns"]``."""
 
 POLICIES = ("delete", "anonymize")
-"""Policies of tables that hold a user's data: ``__user_data__ = <policy>``."""
+"""Policies of tables that hold a user's data, in ``TABLE_SPEC[<table>]["policy"]``."""
 
 NO_USER_DATA = "none"
 """Policy of tables with no personal data and no link to a user."""
-
-MODEL_POLICY_ATTRIBUTE = "__user_data__"
-"""Class attribute that holds a model's table policy."""
 
 
 def parents(table_or_column):
     """Return the names of the tables that a table or column points to via FKs."""
     return {fk.target_fullname.split(".")[0] for fk in table_or_column.foreign_keys}
-
-
-def copy_model_policies_to_tables(mappers):
-    """Copy each model's ``__user_data__`` into its table's ``info``.
-
-    The rest of the code reads the policy from ``table.info["user_data"]``, so
-    tables made with ``db.Table`` (no model class) work the same way.
-    For example, ``class Post: __user_data__ = "anonymize"`` sets
-    ``posts.info["user_data"] = "anonymize"``.
-
-    Only the class that declares the attribute counts, not its subclasses. A
-    subclass with its own table must declare its own policy.
-    """
-    for mapper in mappers:
-        model = mapper.class_
-        declared_attributes = vars(model)
-        if MODEL_POLICY_ATTRIBUTE not in declared_attributes:
-            continue
-
-        policy = declared_attributes[MODEL_POLICY_ATTRIBUTE]
-        table = mapper.local_table
-        table.info["user_data"] = policy
 
 
 def classify(col, linked):  # TODO - might be good to annotate types here -> (LABELS | None)

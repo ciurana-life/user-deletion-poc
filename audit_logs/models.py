@@ -22,7 +22,8 @@ class AuditLog(db.Model):
 
     ``user_id`` has no foreign key on purpose (like in Invenio), so the
     foreign-key based user data check can't see this table. Its data is
-    labelled in ``schema.AuditLogSchema`` instead.
+    labelled in ``user_data_spec.AUDIT_LOG_FIELD_SPEC`` instead, by field of
+    ``schema.AuditLogSchema``.
     """
 
     __tablename__ = "audit_logs_metadata"

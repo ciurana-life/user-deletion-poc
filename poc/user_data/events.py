@@ -1,10 +1,12 @@
-"""Startup hook: check the labels, then build the delete and download SQL."""
+"""Startup hook: copy the labels from ``user_data_spec``, check them, then build the delete and download SQL."""
 
 from sqlalchemy import event
 from sqlalchemy.orm import Mapper
 
+from user_data_spec import TABLE_SPEC
+
 from ..db import db
-from .common import copy_model_policies_to_tables, find_user_linked_tables
+from .common import find_user_linked_tables
 from .policy import (
     DELETE_STATEMENTS,
     DOWNLOAD_QUERIES,
@@ -15,6 +17,7 @@ from .policy import (
     build_policy_strategy,
 )
 from .prevention import check_all_user_data
+from .spec import apply_table_spec
 
 # TODO - remove this comment block in final version.
 """
@@ -36,11 +39,11 @@ def check_user_data():
     Note: it fires only once per process, so in a test run, only the first
     test that creates the app reports the error.
     """
-    copy_model_policies_to_tables(db.Model.registry.mappers)
+    spec_errors = apply_table_spec(db.metadata, TABLE_SPEC)
     user_linked_tables = find_user_linked_tables(db.metadata)
 
     # Prevention layer: stop if data is not classified.
-    errors = check_all_user_data(db.metadata, user_linked_tables)
+    errors = spec_errors + check_all_user_data(db.metadata, user_linked_tables)
     if errors:
         # TODO - make it a way nicer print.
         raise TypeError("Unclassified user data:\n " + "\n ".join(errors) + "\n Please visit ... for more info")

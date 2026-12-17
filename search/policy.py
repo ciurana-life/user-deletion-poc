@@ -5,7 +5,7 @@ to label here. The deletion cleans them in two steps (see
 ``poc.user_data.deletion``):
 
 1. Before the SQL: the documents of every touched row are deleted, and the
-   direct indexes are cleaned as their ``_meta`` says. If the SQL then fails,
+   direct indexes are cleaned as ``user_data_spec.DIRECT_INDEX_SPEC`` says. If the SQL then fails,
    no personal data is left in OpenSearch.
 2. After the SQL: the documents are made to match the database again.
 

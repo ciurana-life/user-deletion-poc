@@ -2,7 +2,7 @@
 
 They live outside the ``audit_logs`` package on purpose, like the actions of
 invenio-drafts-resources and invenio-rdm-records live outside invenio-audit-logs.
-Every field has a ``user_data`` label, or the app refuses to start.
+Every field has a label in ``user_data_spec.AUDIT_LOG_FIELD_SPEC``, or the app refuses to start.
 """
 
 from marshmallow import Schema, fields
@@ -18,8 +18,8 @@ class BaseAuditLog(AuditLogAction):
     context = [UserContext(), RequestContext()]
 
     metadata_schema = {
-        "ip_address": fields.Str(required=True, metadata={"user_data": "scrub"}),
-        "session": fields.Str(required=False, metadata={"user_data": "scrub"}),
+        "ip_address": fields.Str(required=True),
+        "session": fields.Str(required=False),
     }
 
 
@@ -33,7 +33,7 @@ class PostCreateAuditLog(BaseAuditLog):
     metadata_schema = {
         **BaseAuditLog.metadata_schema,
         # Record content, like a record title.
-        "title": fields.Str(required=True, metadata={"user_data": "keep"}),
+        "title": fields.Str(required=True),
     }
 
 
@@ -53,22 +53,22 @@ class CommentCreateAuditLog(BaseAuditLog):
 
     metadata_schema = {
         **BaseAuditLog.metadata_schema,
-        "post_id": fields.Str(required=True, metadata={"user_data": "keep"}),
+        "post_id": fields.Str(required=True),
     }
 
 
 class GrantSubjectSchema(Schema):
     """Who got access. ``id`` is a user id when ``type`` is "user"."""
 
-    id = fields.Str(required=True, metadata={"user_data": "ref"})
-    type = fields.Str(required=True, metadata={"user_data": "keep"})
+    id = fields.Str(required=True)
+    type = fields.Str(required=True)
 
 
 class GrantSchema(Schema):
     """One access grant."""
 
     subject = fields.Nested(GrantSubjectSchema, required=True)
-    permission = fields.Str(required=True, metadata={"user_data": "keep"})
+    permission = fields.Str(required=True)
 
 
 class PostGrantAuditLog(BaseAuditLog):

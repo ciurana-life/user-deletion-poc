@@ -36,7 +36,8 @@ ALLOWED_DIRECT_WRITERS = {
 * ``jobs.policy`` deletes job logs older than the retention period.
 * ``search.direct_indexes`` creates the direct indexes and cleans them on user deletion.
 * ``poc.login_events`` writes login events straight to OpenSearch. Their
-  mapping ``_meta`` says which fields are removed on user deletion.
+  entry in ``user_data_spec.DIRECT_INDEX_SPEC`` says which fields are removed
+  on user deletion.
 
 Adding a module here means someone decided how its data is handled on user deletion.
 """

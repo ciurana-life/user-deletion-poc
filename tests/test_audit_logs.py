@@ -126,7 +126,7 @@ def test_unlabelled_field_is_reported():
 
     labels, errors = collect_labels(schema_cls())
 
-    assert errors == ["metadata.note: missing metadata={'user_data': ...}"]
+    assert errors == ["metadata.note: missing in user_data_spec.AUDIT_LOG_FIELD_SPEC"]
     assert labels["user.email"] == "scrub"
 
 

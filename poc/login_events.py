@@ -1,8 +1,8 @@
 """Login events, written straight to OpenSearch with no table behind them.
 
 A made-up example of a direct index, like an instance could add for its own
-security logs. Its mapping ``_meta`` says what happens on user deletion: the
-user's events stay, without the email and the IP.
+security logs. Its entry in ``user_data_spec.DIRECT_INDEX_SPEC`` says what
+happens on user deletion: the user's events stay, without the email and the IP.
 """
 
 from datetime import datetime, timezone
@@ -13,11 +13,6 @@ from search.direct_indexes import create_direct_index, register_direct_index
 LOGIN_EVENTS_INDEX = "login-events"
 
 LOGIN_EVENTS_MAPPING = {
-    "_meta": {
-        "user_data": "anonymize",
-        "user_field": "user.id",
-        "scrub_fields": ["user.email", "ip"],
-    },
     "properties": {
         "@timestamp": {"type": "date"},
         "user": {

@@ -19,11 +19,10 @@ class UserDeletion(db.Model, Timestamp):
     """
 
     __tablename__ = "accounts_user_deletion"
-    __user_data__ = "anonymize"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("accounts_user.id"), nullable=False)
-    state = db.Column(db.String(32), nullable=False, default="requested", info={"user_data": "keep"})
-    row_ids = db.Column(db.JSON, info={"user_data": "keep"})
-    attempts = db.Column(db.Integer, nullable=False, default=0, info={"user_data": "keep"})
-    last_error = db.Column(db.String(255), info={"user_data": "keep"})
+    state = db.Column(db.String(32), nullable=False, default="requested")
+    row_ids = db.Column(db.JSON)
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    last_error = db.Column(db.String(255))

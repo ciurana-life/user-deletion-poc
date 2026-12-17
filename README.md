@@ -8,6 +8,52 @@ This repo aims to do a PoC of:
 3. Preventing future changes to continue without the correct data labeling (audit Log).
 4. Canary test.
 
+## This branch: all labels in one file (`central-spec`)
+
+On the `opensearch` branch, labels sit next to the code: `__user_data__` and
+`info={"user_data": ...}` on the models, `metadata={"user_data": ...}` on the
+audit log schema fields, and `_meta` in the search mappings.
+
+On this branch, the models, schemas and mappings carry no labels. Everything is
+in [`user_data_spec.py`](user_data_spec.py):
+
+* `TABLE_SPEC`: the policy of each table, the label of each column, and the
+  scrub functions for JSON columns.
+* `AUDIT_LOG_FIELD_SPEC`: the label of each audit log field, by path (for
+  example `"user.email": "scrub"`).
+* `DIRECT_INDEX_SPEC`: the policy of each index written straight to OpenSearch.
+
+At startup each package reads its part. `poc/user_data/spec.py` copies
+`TABLE_SPEC` onto `table.info` and `column.info`, so the check and the
+generated SQL are the same code as on `opensearch`. The generated SQL, download
+queries, scrub functions, audit log labels and index policies are identical on
+both branches.
+
+The same tests run on both branches. Only one expected error message changed
+(`tests/test_audit_logs.py`: it now says "missing in
+user_data_spec.AUDIT_LOG_FIELD_SPEC" instead of "missing metadata=..."). The
+new `tests/test_spec.py` covers what a separate file adds: an entry that
+matches nothing in the code (a renamed column, a typo, a removed audit log
+field or index) stops the app from starting.
+
+What is better:
+* One place shows every piece of personal data in the app and what happens to
+  it, including how each table reaches the user (the `"ref"` columns).
+* The models stay as they are. Nothing in them has to change for user deletion.
+
+What is worse:
+* Adding a column means changing two files. The startup check catches a
+  forgotten entry, but the label is no longer in front of the developer.
+* In Invenio, one file can't hold the tables of every package. Either each
+  package ships its own spec file and invenio-accounts collects them (for
+  example through an entry point), or the instance (for example zenodo-rdm)
+  owns one file. In the second case, a package release that adds a column
+  stops every instance from starting until it updates its spec.
+* Every change that touches user data edits the same file, so pull requests
+  conflict more often.
+* Here every package imports `user_data_spec`, a top-level module. That is fine
+  in the PoC, but invenio-accounts can't import a file that lives in an instance.
+
 ## 1. Preventing future changes to continue without the correct data labeling (Postgres).
 
 This is important because in the future a new developer might not know that the data he is
@@ -37,7 +83,7 @@ It is still a PoC, so some things are missing:
 1. Error shows the name of parent class instead of child.
 2. Error shows `etc etc` instead of a useful message.
 3. Error can be formatted in a more user friendly way.
-4. `__user_data__` is only required on tables linked to the user, not yet on every table.
+4. A policy in `TABLE_SPEC` is only required for tables linked to the user, not yet for every table.
 5. Anotations of types.
 
 ## 2. Preventing future changes to continue without the correct data labeling (Opensearch).

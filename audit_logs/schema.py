@@ -1,11 +1,7 @@
 """Schema shared by every audit log.
 
-Every field carries a ``user_data`` label in its marshmallow ``metadata``:
-
-* ``"ref"``:   a user id. Used to find the user's rows, and kept after deletion
-               because the account row is anonymized, not deleted.
-* ``"scrub"``: personal data, removed when the user is deleted.
-* ``"keep"``:  not personal, left untouched.
+Every field has a label in ``user_data_spec.AUDIT_LOG_FIELD_SPEC``, keyed by
+its path, for example "user.email": "scrub".
 
 ``Nested`` and ``List`` fields don't need a label: their inner fields have one.
 Unknown keys are dropped (``unknown = EXCLUDE``), so the labelled fields are the
@@ -21,8 +17,8 @@ class ResourceSchema(Schema):
     class Meta:
         unknown = EXCLUDE
 
-    type = fields.Str(required=True, metadata={"user_data": "keep"})
-    id = fields.Str(required=True, metadata={"user_data": "keep"})
+    type = fields.Str(required=True)
+    id = fields.Str(required=True)
 
 
 class UserSchema(Schema):
@@ -31,9 +27,9 @@ class UserSchema(Schema):
     class Meta:
         unknown = EXCLUDE
 
-    id = fields.Str(required=True, metadata={"user_data": "ref"})
-    username = fields.Str(required=False, metadata={"user_data": "scrub"})
-    email = fields.Email(required=True, metadata={"user_data": "scrub"})
+    id = fields.Str(required=True)
+    username = fields.Str(required=False)
+    email = fields.Email(required=True)
 
 
 class MetadataSchema(Schema):
@@ -49,14 +45,14 @@ class AuditLogSchema(Schema):
     class Meta:
         unknown = EXCLUDE
 
-    action = fields.Str(required=True, metadata={"user_data": "keep"})
+    action = fields.Str(required=True)
     resource = fields.Nested(ResourceSchema, required=True)
     user = fields.Nested(UserSchema, required=True)
     metadata = fields.Nested(MetadataSchema, required=False)
 
     # Stored in their own columns, not in the JSON.
-    user_id = fields.Str(required=True, metadata={"user_data": "ref"})
-    resource_type = fields.Str(required=True, metadata={"user_data": "keep"})
+    user_id = fields.Str(required=True)
+    resource_type = fields.Str(required=True)
 
 
 COLUMN_FIELDS = ("action", "user_id", "resource_type")

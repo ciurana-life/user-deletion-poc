@@ -16,11 +16,11 @@ def check_all_user_data(metadata, user_linked_tables):
         if table is None:
             continue
         if name != USER_TABLE and table.info.get("user_data") not in POLICIES:
-            errors.append(f"{name}: set the arguments etc etc")
+            errors.append(f"{name}: set a policy in user_data_spec.TABLE_SPEC")
         for col in table.columns:
             label = classify(col, user_linked_tables)
             if label is None:
-                errors.append(f"{name}.{col.key}: missing info= etc etc")
+                errors.append(f"{name}.{col.key}: missing in user_data_spec.TABLE_SPEC")
             elif label not in LABELS:
                 errors.append(f"{name}.{col.key}: unknown label {label!r}, use one of {LABELS}")
             errors.extend(check_scrub_function(f"{name}.{col.key}", col))
