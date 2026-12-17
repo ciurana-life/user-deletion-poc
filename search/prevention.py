@@ -23,8 +23,10 @@ from .indexes import REGISTERED_INDEXES
 
 ALLOWED_DIRECT_WRITERS = {
     "search.indexer": [],
+    "search.direct_indexes": [],
     "jobs.logging": ["job-logs"],
     "jobs.policy": ["job-logs"],
+    "poc.login_events": ["login-events"],
 }
 """Modules that may write to OpenSearch, and the indexes they own besides the registered ones.
 
@@ -32,6 +34,9 @@ ALLOWED_DIRECT_WRITERS = {
 * ``jobs.logging`` writes job logs straight to OpenSearch. They must only hold
   ids. The job logs canary test checks that.
 * ``jobs.policy`` deletes job logs older than the retention period.
+* ``search.direct_indexes`` creates the direct indexes and cleans them on user deletion.
+* ``poc.login_events`` writes login events straight to OpenSearch. Their
+  mapping ``_meta`` says which fields are removed on user deletion.
 
 Adding a module here means someone decided how its data is handled on user deletion.
 """

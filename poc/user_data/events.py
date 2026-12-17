@@ -4,12 +4,14 @@ from sqlalchemy import event
 from sqlalchemy.orm import Mapper
 
 from ..db import db
-from .common import find_user_linked_tables
+from .common import copy_model_policies_to_tables, find_user_linked_tables
 from .policy import (
     DELETE_STATEMENTS,
     DOWNLOAD_QUERIES,
+    FUNCTION_SCRUBS,
     build_delete_statements,
     build_download_queries,
+    build_function_scrubs,
     build_policy_strategy,
 )
 from .prevention import check_all_user_data
@@ -34,6 +36,7 @@ def check_user_data():
     Note: it fires only once per process, so in a test run, only the first
     test that creates the app reports the error.
     """
+    copy_model_policies_to_tables(db.Model.registry.mappers)
     user_linked_tables = find_user_linked_tables(db.metadata)
 
     # Prevention layer: stop if data is not classified.
@@ -51,3 +54,6 @@ def check_user_data():
 
     DOWNLOAD_QUERIES.clear()
     DOWNLOAD_QUERIES.update(build_download_queries(strategy, db.metadata))
+
+    FUNCTION_SCRUBS.clear()
+    FUNCTION_SCRUBS.extend(build_function_scrubs(strategy, db.metadata))

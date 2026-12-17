@@ -23,4 +23,23 @@ def check_all_user_data(metadata, user_linked_tables):
                 errors.append(f"{name}.{col.key}: missing info= etc etc")
             elif label not in LABELS:
                 errors.append(f"{name}.{col.key}: unknown label {label!r}, use one of {LABELS}")
+            errors.extend(check_scrub_function(f"{name}.{col.key}", col))
     return errors
+
+
+def check_scrub_function(column_name, column):
+    """Return the errors in the ``scrub_function`` of a column.
+
+    For example: ["posts.extra: scrub_function must be a function, got 'scrub_extra'"]
+    """
+    if "scrub_function" not in column.info:
+        return []
+
+    if column.info.get("user_data") != "scrub":
+        return [f"{column_name}: scrub_function only works on a column labelled 'scrub'"]
+
+    function = column.info["scrub_function"]
+    if not callable(function):
+        return [f"{column_name}: scrub_function must be a function, got {function!r}"]
+
+    return []

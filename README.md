@@ -37,7 +37,7 @@ It is still a PoC, so some things are missing:
 1. Error shows the name of parent class instead of child.
 2. Error shows `etc etc` instead of a useful message.
 3. Error can be formatted in a more user friendly way.
-4. `__table_args__` not defined.
+4. `__user_data__` is only required on tables linked to the user, not yet on every table.
 5. Anotations of types.
 
 ## 2. Preventing future changes to continue without the correct data labeling (Opensearch).

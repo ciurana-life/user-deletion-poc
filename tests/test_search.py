@@ -10,28 +10,33 @@ import zipfile
 from pathlib import Path
 
 import pytest
+import sqlalchemy as sa
 
 from jobs.logging import JOB_LOGS_INDEX
 from jobs.registry import REGISTERED_JOBS, register_job, run_job
 from poc import create_app
 from poc.cli import seed_data
 from poc.db import db
+from poc.login_events import LOGIN_EVENTS_INDEX, record_login
 from poc.models import User
 from poc.related_data_models import Comment, Post
-from poc.user_data import delete_user_data, download_user_data
+from poc.user_data import delete_user_data, download_user_data, retry_unfinished_deletions
+from poc.user_data.policy import EXTERNAL_DELETE_STATEMENTS, register_external_delete
+from search.direct_indexes import check_index_meta
 from search.client import is_search_available, prefix_index, search_client
 from search.indexer import rebuild_all_indexes
 from search.prevention import find_direct_writes, find_unknown_indexes
 
 REPO_ROOT = Path(__file__).parent.parent
-PACKAGES = ["poc", "audit_logs", "search", "jobs"]
+PACKAGES = ["poc", "audit_logs", "search", "jobs", "oauth2server"]
 
 CANARY_EMAIL = "canary-s4k@canary.invalid"
 CANARY_USERNAME = "canary-s4k"
 CANARY_FULL_NAME = "Canary Person S4K"
 CANARY_POST_BODY = "canary post body s4k"
+CANARY_IP = "203.0.113.99"
 
-CANARY_VALUES = (CANARY_EMAIL, CANARY_USERNAME, CANARY_FULL_NAME, CANARY_POST_BODY)
+CANARY_VALUES = (CANARY_EMAIL, CANARY_USERNAME, CANARY_FULL_NAME, CANARY_POST_BODY, CANARY_IP)
 """Personal data that must not be in any index after deletion. Ids are kept, so they are not here."""
 
 MAX_DOCUMENTS = 10_000
@@ -167,6 +172,7 @@ def test_unknown_index_check_catches_a_new_index(app):
 def test_canary(app, canary_user):
     rebuild_all_indexes()
     run_every_job(canary_user.id)
+    record_login(canary_user, CANARY_IP)
     canary_post_id = canary_user.posts[0].id
 
     # The scan must see the canary before deletion, or it proves nothing.
@@ -182,6 +188,52 @@ def test_canary(app, canary_user):
 
     post_document = find_document("posts", canary_post_id)
     assert post_document["author"] == {"id": canary_user.id, "username": None}
+
+    # The login event stays, with the user id but without the email and the IP.
+    login_events = find_login_events(canary_user.id)
+    assert len(login_events) == 1
+    assert login_events[0]["user"] == {"id": str(canary_user.id)}
+    assert "ip" not in login_events[0]
+
+
+def find_login_events(user_id):
+    """Return the login events of one user."""
+    query = {"term": {"user.id": str(user_id)}}
+    response = search_client().search(index=prefix_index(LOGIN_EVENTS_INDEX), body={"query": query})
+    documents = []
+    for hit in response["hits"]["hits"]:
+        documents.append(hit["_source"])
+    return documents
+
+
+def test_search_is_cleaned_before_the_database(app, canary_user):
+    """If the SQL fails, OpenSearch already holds none of the user's personal data."""
+    rebuild_all_indexes()
+    record_login(canary_user, CANARY_IP)
+    register_external_delete("broken", sa.text("UPDATE table_that_does_not_exist SET x = 1"))
+
+    try:
+        deletion = delete_user_data(db.session, canary_user.id)
+    finally:
+        EXTERNAL_DELETE_STATEMENTS.pop("broken")
+
+    assert deletion.state == "search_cleaned"
+    assert find_canary_values_in_search(CANARY_VALUES) == []
+    assert find_document("users", canary_user.id) is None
+
+    retry_unfinished_deletions(db.session)
+
+    assert find_canary_values_in_search(CANARY_VALUES) == []
+    user_document = find_document("users", canary_user.id)
+    assert user_document["email"] is None
+
+
+def test_direct_index_meta_is_checked():
+    assert check_index_meta("notes", {}) == ["notes: set _meta.user_data to one of ('none', 'delete', 'anonymize')"]
+    assert check_index_meta("notes", {"user_data": "anonymize", "user_field": "user.id"}) == [
+        "notes: _meta.scrub_fields is needed by 'anonymize', for example ['user.email']"
+    ]
+    assert check_index_meta("notes", {"user_data": "none"}) == []
 
 
 def test_job_logs_canary(app, canary_user):

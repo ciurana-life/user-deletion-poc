@@ -18,6 +18,7 @@ def create_app(config=None):
 
     from . import models, related_data_models  # noqa: F401  load every model
     from audit_logs import models as audit_log_models  # noqa: F401
+    from oauth2server import models as oauth2server_models  # noqa: F401
     from . import user_data   # noqa: E402,F401  registers the mapper listener for every model
     sa.orm.configure_mappers()  # This is what InvenioDB does before starting.
 
@@ -27,8 +28,16 @@ def create_app(config=None):
     from audit_logs.ext import init_audit_logs
     init_audit_logs(app)
 
-    # OpenSearch: the indexes built from Postgres, and the reindex after a user deletion.
+    app.config.setdefault("USER_DELETION_MAX_ATTEMPTS", 5)
+
+    # OAuth applications: the blocker for owners of applications other users use.
+    from oauth2server.ext import init_oauth2server
+    init_oauth2server(app)
+
+    # OpenSearch: the indexes built from Postgres, the direct indexes, and the
+    # cleanup before and after a user deletion.
     from . import search_indexes  # noqa: F401  registers the indexes
+    from . import login_events  # noqa: F401  registers the login events index
     from search.ext import init_search
     init_search(app)
 

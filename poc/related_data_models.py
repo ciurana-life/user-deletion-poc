@@ -1,17 +1,46 @@
 from .db import Timestamp, db
 from .models import User
 
+
+def scrub_post_extra(extra):
+    """Return the post's extra data without the email and name of each contact.
+
+    For example:
+        {"contacts": [{"email": "alice@example.org", "name": "Alice", "role": "author"}], "language": "en"}
+        -> {"contacts": [{"role": "author"}], "language": "en"}
+    """
+    if not extra:
+        return extra
+
+    scrubbed_contacts = []
+    for contact in extra.get("contacts", []):
+        scrubbed_contact = dict(contact)
+        scrubbed_contact.pop("email", None)
+        scrubbed_contact.pop("name", None)
+        scrubbed_contacts.append(scrubbed_contact)
+
+    scrubbed = dict(extra)
+    scrubbed["contacts"] = scrubbed_contacts
+    return scrubbed
+
+
 class Post(db.Model, Timestamp):
     """Example of ForeignKey data related to user
     """
     __tablename__ = "posts"
     # Anonymize, not delete: other users' comments point at the posts.
-    __table_args__ = {"info": {"user_data": "anonymize"}}
+    __user_data__ = "anonymize"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey(User.id), nullable=False)
     title = db.Column(db.String(255), nullable=False, info={"user_data": "keep"})
     body = db.Column(db.Text, info={"user_data": "scrub"})
+    # Open JSON, for example {"contacts": [{"email": "...", "name": "...", "role": "author"}], "language": "en"}.
+    extra = db.Column(
+        db.JSON,
+        default=dict,
+        info={"user_data": "scrub", "scrub_function": scrub_post_extra},
+    )
 
     author = db.relationship(User, back_populates="posts")
     comments = db.relationship("Comment", back_populates="post")
@@ -19,7 +48,7 @@ class Post(db.Model, Timestamp):
 
 class Thumbnail(db.Model, Timestamp):
     __tablename__ = "thumbnail"
-    __table_args__ = {"info": {"user_data": "delete"}}
+    __user_data__ = "delete"
 
     id = db.Column(db.Integer, primary_key=True)
     img = db.Column(db.Integer, info={"user_data": "keep"})
@@ -29,7 +58,7 @@ class Thumbnail(db.Model, Timestamp):
 
 class MetaThumbnail(db.Model, Timestamp):
     __tablename__ = "meta_thumbnail"
-    __table_args__ = {"info": {"user_data": "delete"}}
+    __user_data__ = "delete"
 
     id = db.Column(db.Integer, primary_key=True)
     img = db.Column(db.Integer, info={"user_data": "keep"})
@@ -38,7 +67,7 @@ class MetaThumbnail(db.Model, Timestamp):
 class Comment(db.Model, Timestamp):
     __tablename__ = "comments"
     # Kept like on GitHub: the comment stays and the author shows as "Deleted user".
-    __table_args__ = {"info": {"user_data": "anonymize"}}
+    __user_data__ = "anonymize"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey(User.id), nullable=False)

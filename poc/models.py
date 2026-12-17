@@ -1,5 +1,23 @@
 from .db import Timestamp, db
 
+
+def scrub_preferences(preferences):
+    """Return the user's preferences without the timezone. The rest is not personal.
+
+    For example:
+        {"visibility": "public", "locale": "en", "timezone": "Europe/Zurich"}
+        -> {"visibility": "public", "locale": "en"}
+
+    Running it twice gives the same result, so a retried deletion is safe.
+    """
+    if not preferences:
+        return preferences
+
+    scrubbed = dict(preferences)
+    scrubbed.pop("timezone", None)
+    return scrubbed
+
+
 class User(db.Model, Timestamp):
     __tablename__ = "accounts_user"
 
@@ -13,6 +31,12 @@ class User(db.Model, Timestamp):
     # TODO: deletion should set this to False. That needs a "replace_with"
     # label, because the column is NOT NULL and can't be scrubbed to NULL.
     active = db.Column(db.Boolean, default=True, nullable=False, info={"user_data": "keep"})
+    # Like invenio-accounts: {"visibility": "public", "locale": "en", "timezone": "Europe/Zurich"}.
+    preferences = db.Column(
+        db.JSON,
+        default=dict,
+        info={"user_data": "scrub", "scrub_function": scrub_preferences},
+    )
 
     posts = db.relationship("Post", back_populates="author")
     comments = db.relationship("Comment", back_populates="author")

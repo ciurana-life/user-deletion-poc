@@ -50,6 +50,17 @@ def rebuild_all_indexes():
         rebuild_index(index)
 
 
+def delete_documents(table_name, row_ids):
+    """Delete the documents of these rows from every index built from the table."""
+    indexes = find_indexes_for_table(table_name)
+
+    for index in indexes:
+        for row_id in row_ids:
+            delete_document(index, row_id)
+
+        refresh(index)
+
+
 def reindex_rows(table_name, row_ids):
     """Bring the documents of these rows in line with Postgres.
 

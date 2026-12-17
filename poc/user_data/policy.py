@@ -47,7 +47,7 @@ import zipfile
 
 import sqlalchemy as sa
 
-from .common import USER_TABLE, classify, get_table_policy
+from .common import USER_TABLE, classify, get_scrub_function, get_table_policy
 
 USER_ID = sa.bindparam("target_user_id")
 """Placeholder for the user id. The real value is passed when the statements run.
@@ -61,6 +61,9 @@ DELETE_STATEMENTS = []
 
 DOWNLOAD_QUERIES = {}
 """One SELECT per table, keyed by table name. Filled at startup."""
+
+FUNCTION_SCRUBS = []
+"""JSON columns cleaned by a Python function instead of SQL. Filled at startup."""
 
 EXTERNAL_DELETE_STATEMENTS = {}
 """Statements added by other packages for data the foreign keys can't see,
@@ -91,6 +94,11 @@ EXTERNAL_DOWNLOAD_FUNCTIONS = {}
 For example the job logs, which only live in OpenSearch.
 """
 
+BEFORE_DELETE_HOOKS = {}
+"""Functions that run before the deletion SQL, keyed by a name.
+For example the search package, which removes the user's documents first.
+"""
+
 AFTER_DELETE_HOOKS = {}
 """Functions that run after the deletion is committed, keyed by a name.
 For example the search package, which reindexes the user's documents.
@@ -105,11 +113,24 @@ def register_external_download_function(name, function):
     EXTERNAL_DOWNLOAD_FUNCTIONS[name] = function
 
 
-def register_after_delete(name, hook):
-    """Add a function that runs after a user's data is deleted.
+def register_before_delete(name, hook):
+    """Add a function that runs before the deletion SQL.
 
-    The function gets the ids of every row the deletion touched, by table. For example:
-        {"accounts_user": [1], "posts": [1, 2], "thumbnail": [4]}
+    The function gets the user id and the ids of every row the deletion will
+    touch, by table. For example:
+        hook(1, {"accounts_user": [1], "posts": [1, 2], "thumbnail": [4]})
+
+    It may run more than once for the same deletion (after a crash), so it
+    must do no harm when its work is already done.
+    """
+    BEFORE_DELETE_HOOKS[name] = hook
+
+
+def register_after_delete(name, hook):
+    """Add a function that runs after the deletion SQL is committed.
+
+    It gets the same arguments as a before-delete hook, and may also run more
+    than once.
     """
     AFTER_DELETE_HOOKS[name] = hook
 
@@ -123,8 +144,13 @@ def build_policy_strategy(metadata, user_linked_tables):
             "policy": "delete",
             "refs": [{"column": "post", "points_to": "posts", "target_column": "id"}],
             "scrub": [],
+            "scrub_functions": {},
             "keep": ["id", "img", "created", "updated"],
         }
+
+    ``scrub`` lists the columns set to NULL. ``scrub_functions`` holds the JSON
+    columns cleaned by a function instead, for example
+    ``{"preferences": scrub_preferences}``.
     """
     strategy = []
 
@@ -137,12 +163,17 @@ def build_policy_strategy(metadata, user_linked_tables):
 
         refs = []
         scrub = []
+        scrub_functions = {}
         keep = []
         for column in table.columns:
             label = classify(column, user_linked_tables)
 
             if label == "scrub":
-                scrub.append(column.key)
+                function = get_scrub_function(column)
+                if function is None:
+                    scrub.append(column.key)
+                else:
+                    scrub_functions[column.key] = function
                 continue
 
             if label == "keep":
@@ -162,6 +193,7 @@ def build_policy_strategy(metadata, user_linked_tables):
             "policy": get_table_policy(table),
             "refs": refs,
             "scrub": scrub,
+            "scrub_functions": scrub_functions,
             "keep": keep,
         })
 
@@ -241,12 +273,67 @@ def build_delete_statements(strategy, metadata):
         if not item["scrub"]:
             continue
 
-        empty_values = {}
+        new_values = {}
         for column_name in item["scrub"]:
-            empty_values[column_name] = None
-        statements.append(sa.update(table).where(where).values(empty_values))
+            new_values[column_name] = None
+        statements.append(sa.update(table).where(where).values(new_values))
 
     return statements
+
+
+def build_function_scrubs(strategy, metadata):
+    """Return the JSON columns that a function cleans, with the WHERE that finds the user's rows.
+
+    Rows of "delete" tables are skipped: they are deleted anyway. For example:
+        [{"table": <posts>, "column": "extra", "function": scrub_post_extra,
+          "where": posts.user_id = :target_user_id}]
+    """
+    strategy_by_table = index_by_table(strategy)
+    function_scrubs = []
+
+    for item in strategy:
+        if item["policy"] == "delete":
+            continue
+
+        table = metadata.tables[item["table"]]
+        where = build_where(item["table"], strategy_by_table, metadata)
+
+        for column_name, function in item["scrub_functions"].items():
+            function_scrubs.append({
+                "table": table,
+                "column": column_name,
+                "function": function,
+                "where": where,
+            })
+
+    return function_scrubs
+
+
+def apply_function_scrub(session, function_scrub, user_id):
+    """Read the user's rows, clean the JSON column with the function, and write back what changed.
+
+    It runs in the deletion's transaction, like the SQL statements.
+    """
+    table = function_scrub["table"]
+    column = table.c[function_scrub["column"]]
+    primary_key = list(table.primary_key.columns)[0]
+    parameters = {"target_user_id": user_id}
+
+    query = sa.select(primary_key, column).where(function_scrub["where"])
+    rows = session.execute(query, parameters).all()
+
+    for row_id, value in rows:
+        new_value = function_scrub["function"](value)
+        if new_value == value:
+            continue
+        update = sa.update(table).where(primary_key == row_id).values({column.key: new_value})
+        session.execute(update)
+
+
+def apply_function_scrubs(session, user_id):
+    """Clean every JSON column that has a ``scrub_function``, for one user."""
+    for function_scrub in FUNCTION_SCRUBS:
+        apply_function_scrub(session, function_scrub, user_id)
 
 
 def build_download_queries(strategy, metadata):
@@ -298,30 +385,6 @@ def find_user_row_ids(session, user_id):
         row_ids_by_table[table_name] = row_ids
 
     return row_ids_by_table
-
-
-def delete_user_data(session, user_id):
-    """Run every delete statement for one user, in one transaction, then the after-delete hooks."""
-    parameters = {"target_user_id": user_id}
-
-    # Find the rows first: once deleted, they can't be found anymore.
-    user_row_ids = find_user_row_ids(session, user_id)
-
-    # External statements first: they only update their own tables (for
-    # example audit logs) and don't depend on the foreign-key ones.
-    for statement in EXTERNAL_DELETE_STATEMENTS.values():
-        session.execute(statement, parameters)
-
-    for statement in DELETE_STATEMENTS:
-        session.execute(statement, parameters)
-
-    session.commit()
-
-    # After the commit, so the hooks read the anonymized rows, not the old ones.
-    # The SQL ran with Core statements, so the session may still hold old copies.
-    session.expire_all()
-    for hook in AFTER_DELETE_HOOKS.values():
-        hook(user_row_ids)
 
 
 def download_user_data(session, user_id):
